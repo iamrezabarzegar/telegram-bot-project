@@ -65,6 +65,9 @@ def get_admin_cancel_keyboard() -> ReplyKeyboardMarkup:
 def get_admin_score_entry_keyboard() -> ReplyKeyboardMarkup:
     """
     صفحه کلید برای صفحه ورود امتیاز، امکان بازگشت به منوی گروه.
+
+    --- اصلاحیه ---
+    متن دکمه با هندلر هماهنگ شد.
     """
     builder = ReplyKeyboardBuilder()
     builder.row(
