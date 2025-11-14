@@ -1,0 +1,14 @@
+# Python
+*.pyc
+__pycache__/
+*.env
+.env
+.venv/
+venv/
+
+# PyCharm
+.idea/
+
+# Database
+*.db
+*.db-journal
