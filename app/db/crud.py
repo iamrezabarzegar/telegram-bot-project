@@ -9,7 +9,6 @@ from app.db.models import User, Group, GroupMember, LatestNews, MemberStatus, Ph
 from app.utils.group_code_gen import generate_group_code
 
 
-
 async def get_or_create_user(session: AsyncSession, telegram_id: int) -> User:
     """
     Gets a user by their Telegram ID. If they don't exist,
@@ -60,7 +59,6 @@ async def get_user_by_tg_id(session: AsyncSession, telegram_id: int) -> Optional
         select(User).where(User.telegram_id == telegram_id)
     )
     return result.scalar_one_or_none()
-
 
 
 async def get_active_group_for_user(session: AsyncSession, user_id: int) -> Optional[Group]:
@@ -277,11 +275,9 @@ async def get_group_and_members(session: AsyncSession, user_id: int) -> Optional
     return group, members
 
 
-
 async def set_latest_news(session: AsyncSession, file_id: Optional[str], caption: Optional[str]):
     """
     Updates or inserts the 'latest_news' row.
-    Accepts nullable file_id and caption.
     """
     existing_news = await session.get(LatestNews, 1)
 
@@ -305,7 +301,6 @@ async def get_latest_news(session: AsyncSession) -> Optional[LatestNews]:
     Fetches the one and only 'latest_news' row.
     """
     return await session.get(LatestNews, 1)
-
 
 
 async def get_leaderboard_and_user_rank(session: AsyncSession, user_id: int) -> dict:
@@ -371,7 +366,6 @@ async def get_leaderboard_and_user_rank(session: AsyncSession, user_id: int) -> 
     return data
 
 
-
 async def log_user_photo(session: AsyncSession, user_id: int):
     """
     Adds an entry to the photo log for a user.
@@ -395,3 +389,35 @@ async def get_user_photo_count_24h(session: AsyncSession, user_id: int) -> int:
         )
     )
     return result.scalar_one()
+
+
+# --- NEW FUNCTION FOR API ---
+
+async def get_all_data_for_api(session: AsyncSession) -> List[dict]:
+    """
+    Fetches all groups and their members/details in a JSON-serializable format.
+    """
+    # Use the existing get_all_groups_info which is already optimized
+    all_groups = await get_all_groups_info(session)
+
+    api_data = []
+
+    for group in all_groups:
+        members_data = []
+        for member_link in group.members:
+            user = member_link.user
+            members_data.append({
+                "telegram_id": user.telegram_id,
+                "student_id": user.student_id,
+                "name": user.name,
+                "family_name": user.family_name,
+                "status": member_link.status.value if member_link.status else 'N/A'
+            })
+
+        api_data.append({
+            "group_code": group.group_code,
+            "score": group.score,
+            "members": members_data
+        })
+
+    return api_data
