@@ -16,86 +16,84 @@ admin_router.message.filter(F.from_user.id.in_(settings.admin_ids_set))
 admin_router.callback_query.filter(F.from_user.id.in_(settings.admin_ids_set))
 
 
-# --- 1. انتخاب گروه و مدیریت امتیاز ---
+# --- 1. انتخاب دانشجو و مدیریت امتیاز ---
 
-@admin_router.message(F.text == "انتخاب گروه")
-async def admin_select_group(message: Message, state: FSMContext):
+@admin_router.message(F.text == "انتخاب دانشجو")
+async def admin_select_user_start(message: Message, state: FSMContext):
     await state.clear()
-    await state.set_state(AdminPanel.SelectGroup)
+    await state.set_state(AdminPanel.SelectUser)
     await message.answer(
-        "لطفا کد پنج رقمی گروه را وارد کنید:",
+        "لطفا شماره دانشجویی کاربر را وارد کنید:",
         reply_markup=builders.get_admin_cancel_keyboard()
     )
 
 
-@admin_router.message(AdminPanel.SelectGroup)
-async def admin_group_code_entered(message: Message, state: FSMContext, session: AsyncSession):
-    group_code = message.text
-    if not group_code or not group_code.isdigit() or len(group_code) != 5:
-        await message.answer(
-            "فرمت نامعتبر. لطفاً یک کد ۵ رقمی وارد کنید.",
-            reply_markup=builders.get_admin_cancel_keyboard()
-        )
-        return
+@admin_router.message(AdminPanel.SelectUser)
+async def admin_student_id_entered(message: Message, state: FSMContext, session: AsyncSession):
+    student_id = message.text.strip()
 
-    group = await crud.get_group_by_code(session, group_code)
+    user = await crud.get_user_by_student_id(session, student_id)
 
-    if group:
-        await state.update_data(group_code=group.group_code, group_id=group.id)
-        await state.set_state(AdminPanel.GroupSelected)
+    if user:
+        score = await crud.get_user_total_score(session, user.telegram_id)
+
+        await state.update_data(target_user_id=user.telegram_id, student_id=user.student_id)
+        await state.set_state(AdminPanel.UserSelected)
+
         await message.answer(
-            f"✅ گروه **{group.group_code}** پیدا شد. (امتیاز فعلی: {group.score})\nچه کاری می‌خواهید انجام دهید؟",
+            f"✅ کاربر پیدا شد.\n"
+            f"شماره دانشجویی: `{user.student_id}`\n"
+            f"امتیاز کل: **{score}**\n\n"
+            f"چه کاری می‌خواهید انجام دهید؟",
             parse_mode="Markdown",
-            reply_markup=builders.get_admin_group_selected_keyboard()
+            reply_markup=builders.get_admin_user_selected_keyboard()
         )
     else:
         await message.answer(
-            "⚠️ گروهی با این کد یافت نشد.\n"
-            "لطفا مجدد کد پنج رقمی گروه را وارد کنید.",
+            "⚠️ کاربری با این شماره دانشجویی یافت نشد.\n"
+            "لطفا مجدد تلاش کنید.",
             reply_markup=builders.get_admin_cancel_keyboard()
         )
 
 
-@admin_router.message(AdminPanel.GroupSelected, F.text == "افزایش امتیاز")
+@admin_router.message(AdminPanel.UserSelected, F.text == "افزایش امتیاز")
 async def admin_increase_score(message: Message, state: FSMContext):
     data = await state.get_data()
-
     await state.set_state(AdminPanel.IncreaseScore)
     await message.answer(
-        f"مقدار امتیازی که می‌خواهید به گروه **{data['group_code']}** **اضافه** کنید را وارد نمایید:",
+        f"مقدار امتیازی که می‌خواهید به کاربر `{data['student_id']}` **اضافه** کنید را وارد نمایید:",
         parse_mode="Markdown",
         reply_markup=builders.get_admin_score_entry_keyboard()
     )
 
 
-@admin_router.message(AdminPanel.GroupSelected, F.text == "کاهش امتیاز")
+@admin_router.message(AdminPanel.UserSelected, F.text == "کاهش امتیاز")
 async def admin_decrease_score(message: Message, state: FSMContext):
     data = await state.get_data()
-
     await state.set_state(AdminPanel.DecreaseScore)
     await message.answer(
-        f"مقدار امتیازی که می‌خواهید از گروه **{data['group_code']}** **کسر** کنید را وارد نمایید:",
+        f"مقدار امتیازی که می‌خواهید از کاربر `{data['student_id']}` **کسر** کنید را وارد نمایید:",
         parse_mode="Markdown",
         reply_markup=builders.get_admin_score_entry_keyboard()
     )
 
 
-@admin_router.message(F.text == "⬅️ بازگشت به منوی گروه")
-async def admin_back_to_group_menu(message: Message, state: FSMContext, session: AsyncSession):
+@admin_router.message(F.text == "⬅️ بازگشت به منوی دانشجو")
+async def admin_back_to_user_menu(message: Message, state: FSMContext, session: AsyncSession):
     data = await state.get_data()
-    group_code = data.get('group_code')
+    target_user_id = data.get('target_user_id')
 
-    if not group_code:
+    if not target_user_id:
         await state.clear()
         await message.answer("در حال بازگشت به منوی اصلی ادمین.", reply_markup=builders.get_admin_keyboard())
         return
 
-    group = await crud.get_group_by_code(session, group_code)
-    await state.set_state(AdminPanel.GroupSelected)
+    score = await crud.get_user_total_score(session, target_user_id)
+    await state.set_state(AdminPanel.UserSelected)
     await message.answer(
-        f"گروه **{group.group_code}** (امتیاز: {group.score})\nچه کاری می‌خواهید انجام دهید؟",
+        f"کاربر: `{data['student_id']}` (امتیاز: {score})\nچه کاری می‌خواهید انجام دهید؟",
         parse_mode="Markdown",
-        reply_markup=builders.get_admin_group_selected_keyboard()
+        reply_markup=builders.get_admin_user_selected_keyboard()
     )
 
 
@@ -111,15 +109,18 @@ async def admin_increase_value_entered(message: Message, state: FSMContext, sess
         return
 
     data = await state.get_data()
-    group_code = data['group_code']
+    target_user_id = data['target_user_id']
+    admin_id = message.from_user.id  # The admin performing the action
 
-    updated_group = await crud.modify_group_score(session, group_code, score_change)
+    await crud.modify_user_score(session, target_user_id, admin_id, score_change)
 
-    await state.set_state(AdminPanel.GroupSelected)
+    new_score = await crud.get_user_total_score(session, target_user_id)
+
+    await state.set_state(AdminPanel.UserSelected)
     await message.answer(
-        f"✅ امتیاز به‌روزرسانی شد.\nامتیاز جدید گروه **{updated_group.group_code}**: **{updated_group.score}**",
+        f"✅ امتیاز ثبت شد.\nامتیاز جدید کاربر: **{new_score}**",
         parse_mode="Markdown",
-        reply_markup=builders.get_admin_group_selected_keyboard()
+        reply_markup=builders.get_admin_user_selected_keyboard()
     )
 
 
@@ -128,7 +129,7 @@ async def admin_decrease_value_entered(message: Message, state: FSMContext, sess
     try:
         score_change = int(message.text)
         if score_change > 0:
-            score_change = -score_change
+            score_change = -score_change  # Ensure negative
     except ValueError:
         await message.answer(
             "ورودی نامعتبر است. لطفاً یک عدد صحیح وارد کنید.",
@@ -137,19 +138,22 @@ async def admin_decrease_value_entered(message: Message, state: FSMContext, sess
         return
 
     data = await state.get_data()
-    group_code = data['group_code']
+    target_user_id = data['target_user_id']
+    admin_id = message.from_user.id
 
-    updated_group = await crud.modify_group_score(session, group_code, score_change)
+    await crud.modify_user_score(session, target_user_id, admin_id, score_change)
 
-    await state.set_state(AdminPanel.GroupSelected)
+    new_score = await crud.get_user_total_score(session, target_user_id)
+
+    await state.set_state(AdminPanel.UserSelected)
     await message.answer(
-        f"✅ امتیاز به‌روزرسانی شد.\nامتیاز جدید گروه **{updated_group.group_code}**: **{updated_group.score}**",
+        f"✅ امتیاز ثبت شد.\nامتیاز جدید کاربر: **{new_score}**",
         parse_mode="Markdown",
-        reply_markup=builders.get_admin_group_selected_keyboard()
+        reply_markup=builders.get_admin_user_selected_keyboard()
     )
 
 
-# --- 2. آپلود خبر ---
+# --- 2. آپلود خبر (بدون تغییر) ---
 
 @admin_router.message(F.text == "آپلود خبر")
 async def admin_upload_news(message: Message, state: FSMContext):
@@ -207,9 +211,6 @@ async def admin_news_content_received(message: Message, state: FSMContext):
 
 @admin_router.message(AdminPanel.UploadNews)
 async def admin_news_wrong_content(message: Message, state: FSMContext):
-    """
-    هر پیامی غیر از متن یا عکس را دریافت می‌کند.
-    """
     await message.answer(
         "محتوای نامعتبر. لطفاً یک پیام متنی یا یک عکس ارسال کنید.",
         reply_markup=builders.get_admin_cancel_keyboard()
@@ -278,30 +279,34 @@ async def admin_news_confirm_callback(cb: CallbackQuery, state: FSMContext, sess
 async def admin_show_all_groups(message: Message, state: FSMContext, session: AsyncSession):
     await state.clear()
 
-    all_groups = await crud.get_all_groups_info(session)
+    # get_all_groups_info now returns a list of dicts, not list of Group objects
+    all_groups_data = await crud.get_all_groups_info(session)
 
-    if not all_groups:
+    if not all_groups_data:
         await message.answer("هنوز هیچ گروهی در پایگاه داده وجود ندارد.")
         return
 
     response_text = "--- 👥 **اطلاعات تمام گروه‌ها** 👥 ---\n\n"
 
-    for group in all_groups:
-        response_text += f"🔵 **کد گروه:** `{group.group_code}`\n"
-        response_text += f"   **امتیاز:** {group.score}\n"
-        response_text += f"   **اعضا ({len(group.members)}):**\n"
+    for item in all_groups_data:
+        group = item['group']
+        score = item['score']
+        members = item['members']
 
-        if not group.members:
+        response_text += f"🔵 **کد گروه:** `{group.group_code}`\n"
+        response_text += f"   **امتیاز کل:** {score}\n"
+        response_text += f"   **اعضا ({len(members)}):**\n"
+
+        if not members:
             response_text += "      - *هیچ عضوی یافت نشد*\n"
             continue
 
-        for member_link in group.members:
+        for member_link in members:
             user = member_link.user
             status = member_link.status.value if member_link.status else 'N/A'
             response_text += (
-                f"      - **{user.name} {user.family_name}** "
-                f"(شماره دانشجویی: `{user.student_id}`, "
-                f"تلگرام: `{user.telegram_id}`, "
+                f"      - **{user.student_id}** "
+                f"(TG: `{user.telegram_id}`, "
                 f"وضعیت: `{status}`)\n"
             )
         response_text += "--------------------\n"

@@ -5,9 +5,6 @@ from app.db.models import User
 
 
 def get_news_confirm_keyboard() -> InlineKeyboardMarkup:
-    """
-    دکمه‌های تایید (بله/خیر) برای انتشار خبر.
-    """
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="✅ بله، منتشر شود", callback_data="news_confirm:yes"),
@@ -17,9 +14,6 @@ def get_news_confirm_keyboard() -> InlineKeyboardMarkup:
 
 
 def get_group_invite_keyboard(group_id: int) -> InlineKeyboardMarkup:
-    """
-    دکمه‌های قبول/رد برای دعوت‌نامه گروه.
-    """
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="✅ پذیرش دعوت", callback_data=f"group_invite:accept:{group_id}"),
@@ -29,9 +23,6 @@ def get_group_invite_keyboard(group_id: int) -> InlineKeyboardMarkup:
 
 
 def get_join_request_keyboard(requester_user_id: int, group_id: int) -> InlineKeyboardMarkup:
-    """
-    ارسال به اعضای فعلی برای تایید درخواست عضویت جدید.
-    """
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(
@@ -48,29 +39,25 @@ def get_join_request_keyboard(requester_user_id: int, group_id: int) -> InlineKe
 
 def get_group_members_edit_keyboard(members: List[User], group_id: int) -> InlineKeyboardMarkup:
     """
-    لیست اعضای گروه با دکمه "ویرایش" برای هرکدام.
-    همچنین دکمه "افزودن عضو" و "ترک گروه".
+    Removed names from buttons.
     """
     builder = InlineKeyboardBuilder()
     for user in members:
         builder.row(
             InlineKeyboardButton(
-                text=f"ویرایش: {user.name} {user.family_name}",
+                text=f"ویرایش: {user.student_id}", # Only showing Student ID
                 callback_data=f"edit_member:{user.telegram_id}"
             )
         )
 
-    # افزودن فاصله
     builder.row(InlineKeyboardButton(text=" ", callback_data="ignore"))
 
-    # دکمه "افزودن عضو جدید"
     builder.row(
         InlineKeyboardButton(
             text="➕ افزودن عضو جدید",
             callback_data=f"add_member:{group_id}"
         )
     )
-    # دکمه "ترک گروه"
     builder.row(
         InlineKeyboardButton(
             text="❌ ترک کردن گروه",
@@ -81,9 +68,6 @@ def get_group_members_edit_keyboard(members: List[User], group_id: int) -> Inlin
 
 
 def get_leave_group_confirm_keyboard(group_id: int) -> InlineKeyboardMarkup:
-    """
-    دکمه‌های تایید (بله/خیر) برای ترک گروه.
-    """
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="❗️ بله، ترک می‌کنم", callback_data=f"leave_group_confirm:yes:{group_id}"),

@@ -8,7 +8,7 @@ def get_admin_keyboard() -> ReplyKeyboardMarkup:
     """
     builder = ReplyKeyboardBuilder()
     builder.row(
-        KeyboardButton(text="انتخاب گروه"),
+        KeyboardButton(text="انتخاب دانشجو"), # Changed from Group to Student
         KeyboardButton(text="آپلود خبر")
     )
     builder.row(
@@ -36,9 +36,9 @@ def get_user_keyboard() -> ReplyKeyboardMarkup:
     return builder.as_markup(resize_keyboard=True)
 
 
-def get_admin_group_selected_keyboard() -> ReplyKeyboardMarkup:
+def get_admin_user_selected_keyboard() -> ReplyKeyboardMarkup:
     """
-    صفحه کلید ادمین پس از انتخاب موفقیت‌آمیز گروه.
+    صفحه کلید ادمین پس از انتخاب موفقیت‌آمیز دانشجو.
     """
     builder = ReplyKeyboardBuilder()
     builder.row(
@@ -64,14 +64,11 @@ def get_admin_cancel_keyboard() -> ReplyKeyboardMarkup:
 
 def get_admin_score_entry_keyboard() -> ReplyKeyboardMarkup:
     """
-    صفحه کلید برای صفحه ورود امتیاز، امکان بازگشت به منوی گروه.
-
-    --- اصلاحیه ---
-    متن دکمه با هندلر هماهنگ شد.
+    صفحه کلید برای صفحه ورود امتیاز.
     """
     builder = ReplyKeyboardBuilder()
     builder.row(
-        KeyboardButton(text="⬅️ بازگشت به منوی گروه")
+        KeyboardButton(text="⬅️ بازگشت به منوی دانشجو")
     )
     return builder.as_markup(resize_keyboard=True)
 

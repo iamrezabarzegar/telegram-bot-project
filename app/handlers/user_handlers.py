@@ -15,18 +15,16 @@ user_router = Router()
 
 def parse_user_details(text: str) -> dict:
     """
-    متن ۴ خطی اطلاعات کاربر را پارس می‌کند.
+    متن ۲ خطی اطلاعات کاربر را پارس می‌کند.
     """
     lines = text.strip().split('\n')
-    if len(lines) != 4:
-        raise ValueError("اطلاعات ارسالی باید در چهار خط و زیر یکدیگر ارسال شوند.")
+    if len(lines) != 2:
+        raise ValueError("اطلاعات ارسالی باید در دو خط و زیر یکدیگر ارسال شوند.")
 
     student_id = lines[0].strip()
     telegram_id_str = lines[1].strip()
-    name = lines[2].strip()
-    family_name = lines[3].strip()
 
-    if not (student_id and telegram_id_str and name and family_name):
+    if not (student_id and telegram_id_str):
         raise ValueError("اطلاعات تمام قسمت‌های مورد نیاز را پر کنید.")
 
     try:
@@ -36,17 +34,12 @@ def parse_user_details(text: str) -> dict:
 
     return {
         "student_id": student_id,
-        "telegram_id": telegram_id,
-        "name": name,
-        "family_name": family_name
+        "telegram_id": telegram_id
     }
 
 
 @user_router.message(F.text == "⬅️ بازگشت به منوی اصلی")
 async def user_back_to_menu(message: Message, state: FSMContext):
-    """
-    دکمه بازگشت مخصوص کاربر برای پاک کردن state و بازگشت به منوی اصلی.
-    """
     await state.clear()
     await message.answer(
         "در حال بازگشت به منوی اصلی...",
@@ -72,11 +65,9 @@ async def user_create_group(message: Message, state: FSMContext, session: AsyncS
     await message.answer(
         "در حال ایجاد گروه جدید...\n\n"
         "شما باید **خودتان** را به عنوان اولین عضو اضافه کنید.\n"
-        "لطفاً اطلاعات خود را در **۴ خط** به فرمت زیر ارسال کنید:\n\n"
+        "لطفاً اطلاعات خود را در **۲ خط** به فرمت زیر ارسال کنید:\n\n"
         "شماره دانشجویی\n"
-        "آیدی عددی تلگرام\n"
-        "نام\n"
-        "نام خانوادگی\n\n"
+        "آیدی عددی تلگرام\n\n"
         f"*(آیدی تلگرام شما: `{message.from_user.id}`)*",
         parse_mode="Markdown",
         reply_markup=builders.get_user_cancel_keyboard()
@@ -109,9 +100,7 @@ async def user_create_group_first_member(message: Message, state: FSMContext, se
         new_group = await crud.create_new_group(
             session=session,
             creator_id=details['telegram_id'],
-            student_id=details['student_id'],
-            name=details['name'],
-            family_name=details['family_name']
+            student_id=details['student_id']
         )
 
         await state.set_state(UserPanel.CreateGroup_AwaitNewMember)
@@ -140,11 +129,9 @@ async def user_add_new_member_prompt(message: Message, state: FSMContext):
         return
 
     await message.answer(
-        "لطفاً اطلاعات عضو جدید را در **۴ خط** ارسال کنید:\n\n"
+        "لطفاً اطلاعات عضو جدید را در **۲ خط** ارسال کنید:\n\n"
         "شماره دانشجویی\n"
-        "آیدی عددی تلگرام\n"
-        "نام\n"
-        "نام خانوادگی",
+        "آیدی عددی تلگرام",
         parse_mode="Markdown",
         reply_markup=builders.get_group_creation_keyboard()
     )
@@ -166,7 +153,7 @@ async def user_create_group_add_member(message: Message, state: FSMContext, sess
     if existing_group:
         await message.answer(
             f"⚠️ **کاربر در گروه دیگری است!**\n"
-            f"{details['name']} (آیدی: {details['telegram_id']}) در حال حاضر عضو یک گروه دیگر است.\n"
+            f"کاربر با آیدی {details['telegram_id']} در حال حاضر عضو یک گروه دیگر است.\n"
             "امکان افزودن این کاربر وجود ندارد."
         )
         return
@@ -186,17 +173,15 @@ async def user_create_group_add_member(message: Message, state: FSMContext, sess
             session=session,
             group_id=group_id,
             tg_id=details['telegram_id'],
-            student_id=details['student_id'],
-            name=details['name'],
-            family_name=details['family_name']
+            student_id=details['student_id']
         )
 
         group = await session.get(crud.Group, group_id)
 
         await bot.send_message(
             chat_id=new_member.telegram_id,
-            text=f"👋 سلام {new_member.name}!\n\n"
-                 f"شما توسط {message.from_user.full_name} برای پیوستن به گروه **{group.group_code}** دعوت شده‌اید.\n\n"
+            text=f"👋 سلام دانشجوی عزیز!\n\n"
+                 f"شما توسط کاربر {message.from_user.id} برای پیوستن به گروه **{group.group_code}** دعوت شده‌اید.\n\n"
                  "آیا دعوت را می‌پذیرید؟",
             parse_mode="Markdown",
             reply_markup=inline.get_group_invite_keyboard(group.id)
@@ -204,14 +189,14 @@ async def user_create_group_add_member(message: Message, state: FSMContext, sess
 
         await message.answer(
             f"✅ **دعوت‌نامه ارسال شد!**\n"
-            f"دعوت‌نامه برای {new_member.name} {new_member.family_name} ارسال شد.\n"
+            f"دعوت‌نامه برای کاربر {new_member.telegram_id} ارسال شد.\n"
             "ایشان باید دعوت را برای پیوستن به گروه تایید کنند."
         )
 
     except TelegramBadRequest:
         await message.answer(
             f"⚠️ **امکان ارسال دعوت‌نامه وجود ندارد!**\n"
-            f"ارسال پیام به {details['name']} (آیدی: {details['telegram_id']}) ناموفق بود.\n"
+            f"ارسال پیام به {details['telegram_id']} ناموفق بود.\n"
             "این معمولاً به این دلیل است که ایشان ربات را استارت نکرده یا آن را بلاک کرده‌اند."
         )
     except Exception as e:
@@ -277,10 +262,10 @@ async def user_join_code_entered(message: Message, state: FSMContext, session: A
         return
 
     requester = await crud.get_user_by_tg_id(session, message.from_user.id)
-    if not requester or not requester.name:
+    if not requester or not requester.student_id:
         await message.answer(
             "⚠️ **عملیات ناموفق!**\n"
-            "اطلاعات کاربری شما (نام، شماره دانشجویی) در سیستم ما ثبت نشده است.\n\n"
+            "اطلاعات کاربری شما (شماره دانشجویی) در سیستم ما ثبت نشده است.\n\n"
             "لطفاً ابتدا از بخش «ایجاد گروه جدید» برای ثبت اطلاعات خود استفاده کنید، سپس «اتمام افزودن اعضا» را بزنید و مجدداً برای عضویت تلاش کنید.",
             parse_mode="Markdown"
         )
@@ -294,7 +279,7 @@ async def user_join_code_entered(message: Message, state: FSMContext, session: A
             await bot.send_message(
                 chat_id=member.telegram_id,
                 text=f"**درخواست عضویت در گروه**\n\n"
-                     f"کاربر **{requester.name} {requester.family_name}** (شماره دانشجویی: `{requester.student_id}`) قصد پیوستن به گروه شما را دارد.\n\n"
+                     f"کاربر با شماره دانشجویی `{requester.student_id}` قصد پیوستن به گروه شما را دارد.\n\n"
                      "آیا موافقت می‌کنید؟ (تایید تنها یک نفر کافی است)",
                 parse_mode="Markdown",
                 reply_markup=request_kb
@@ -326,7 +311,7 @@ async def user_leaderboard(message: Message, state: FSMContext, session: AsyncSe
     response = "🏆 **جدول امتیازات (۵ گروه برتر)** 🏆\n\n"
 
     for group in data['top_5']:
-        response += f"**{group.rank}.** گروه `{group.group_code}` - {group.score} امتیاز\n"
+        response += f"**{group['rank']}.** گروه `{group['group_code']}` - {group['score']} امتیاز\n"
 
     response += "\n--------------------\n\n"
 
@@ -346,7 +331,7 @@ async def user_leaderboard(message: Message, state: FSMContext, session: AsyncSe
     await message.answer(response, parse_mode="Markdown")
 
 
-# --- 4. آخرین اخبار ---
+# --- 4. آخرین اخبار (بدون تغییر) ---
 
 @user_router.message(F.text == "آخرین اخبار")
 async def user_latest_news(message: Message, state: FSMContext, session: AsyncSession):
@@ -362,7 +347,7 @@ async def user_latest_news(message: Message, state: FSMContext, session: AsyncSe
                     caption=news.caption,
                     parse_mode="Markdown"
                 )
-            else:  # اخبار فقط متنی
+            else:
                 await message.answer(
                     news.caption,
                     parse_mode="Markdown"
@@ -379,25 +364,25 @@ async def user_latest_news(message: Message, state: FSMContext, session: AsyncSe
 async def user_show_group_info(message: Message, state: FSMContext, session: AsyncSession):
     await state.clear()
 
-    data = await crud.get_group_and_members(session, message.from_user.id)
+    result = await crud.get_group_and_members(session, message.from_user.id)
 
-    if not data:
+    if not result:
         await message.answer("شما در حال حاضر عضو فعال هیچ گروهی نیستید.")
         return
 
-    group, members = data
+    group, members, score = result
 
     rank_data = await crud.get_leaderboard_and_user_rank(session, message.from_user.id)
 
     response = f"**اطلاعات گروه شما**\n\n"
     response += f"کد گروه: `{group.group_code}`\n"
-    response += f"امتیاز: **{group.score}**\n"
+    response += f"امتیاز کل گروه: **{score}**\n"
     response += f"رتبه: **{rank_data.get('user_group_rank', 'N/A')}** از {rank_data.get('total_groups', 0)}\n\n"
     response += f"**اعضا ({len(members)}/5):**\n"
 
     for user in members:
-        response += f"  - **{user.name} {user.family_name}**\n"
-        response += f"    شماره دانشجویی: `{user.student_id}`\n"
+        user_score = await crud.get_user_total_score(session, user.telegram_id)
+        response += f"  - **{user.student_id}** (امتیاز: {user_score})\n"
         response += f"    آیدی تلگرام: `{user.telegram_id}`\n"
 
     response += "\n"
@@ -420,11 +405,9 @@ async def user_edit_member_start(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
     await cb.message.answer(
         f"لطفاً اطلاعات **جدید** کاربر با آیدی `{user_id_to_edit}` را ارسال کنید.\n"
-        "از همان فرمت ۴ خطی استفاده کنید:\n\n"
+        "از همان فرمت ۲ خطی استفاده کنید:\n\n"
         "شماره دانشجویی\n"
-        "آیدی عددی تلگرام\n"
-        "نام\n"
-        "نام خانوادگی\n\n"
+        "آیدی عددی تلگرام\n\n"
         f"**مهم:** آیدی تلگرام *باید* همان `{user_id_to_edit}` باقی بماند!",
         parse_mode="Markdown",
         reply_markup=builders.get_user_cancel_keyboard()
@@ -445,11 +428,9 @@ async def user_add_member_from_info(cb: CallbackQuery, state: FSMContext, sessio
 
     await cb.answer()
     await cb.message.answer(
-        "لطفاً اطلاعات عضو جدید را در **۴ خط** ارسال کنید:\n\n"
+        "لطفاً اطلاعات عضو جدید را در **۲ خط** ارسال کنید:\n\n"
         "شماره دانشجویی\n"
-        "آیدی عددی تلگرام\n"
-        "نام\n"
-        "نام خانوادگی",
+        "آیدی عددی تلگرام",
         parse_mode="Markdown",
         reply_markup=builders.get_group_creation_keyboard()
     )
@@ -491,19 +472,17 @@ async def user_edit_member_receive_details(message: Message, state: FSMContext, 
     updated_user = await crud.update_user_details(
         session=session,
         telegram_id=details['telegram_id'],
-        student_id=details['student_id'],
-        name=details['name'],
-        family_name=details['family_name']
+        student_id=details['student_id']
     )
 
     await message.answer(
-        f"✅ **اطلاعات به‌روزرسانی شد** برای {updated_user.name} {updated_user.family_name}.",
+        f"✅ **اطلاعات به‌روزرسانی شد** برای دانشجو با شماره `{updated_user.student_id}`.",
         reply_markup=builders.get_user_keyboard()
     )
     await state.clear()
 
 
-# --- هندلرهای "ترک گروه" ---
+# --- هندلرهای "ترک گروه" (بدون تغییر) ---
 
 @user_router.callback_query(F.data.startswith("leave_group_start:"))
 async def user_leave_group_start(cb: CallbackQuery, state: FSMContext):
@@ -583,7 +562,7 @@ async def user_handle_group_invite(cb: CallbackQuery, state: FSMContext, session
                     try:
                         await bot.send_message(
                             member.telegram_id,
-                            f"🎉 **عضو جدید!**\n{cb.from_user.full_name} دعوت شما را پذیرفت و به گروه پیوست."
+                            f"🎉 **عضو جدید!**\nدانشجو با آیدی {cb.from_user.id} دعوت شما را پذیرفت و به گروه پیوست."
                         )
                     except TelegramBadRequest:
                         pass
@@ -618,8 +597,8 @@ async def user_handle_join_request(cb: CallbackQuery, state: FSMContext, session
     try:
         await cb.message.edit_text(
             f"**درخواست عضویت مدیریت شد**\n"
-            f"درخواست از: {requester.name} {requester.family_name}\n"
-            f"مدیریت توسط: {cb.from_user.full_name}\n"
+            f"درخواست از: {requester.student_id}\n"
+            f"مدیریت توسط: {cb.from_user.id}\n"
             f"**تصمیم: {action.upper()}**",
             parse_mode="Markdown",
             reply_markup=None
@@ -630,7 +609,7 @@ async def user_handle_join_request(cb: CallbackQuery, state: FSMContext, session
     if action == "accept":
         existing_group = await crud.get_active_group_for_user(session, requester_id)
         if existing_group:
-            await cb.answer(f"{requester.name} قبلاً به گروه دیگری پیوسته است!", show_alert=True)
+            await cb.answer(f"کاربر قبلاً به گروه دیگری پیوسته است!", show_alert=True)
             return
 
         active_members = await crud.get_group_active_members(session, group_id)
@@ -642,9 +621,7 @@ async def user_handle_join_request(cb: CallbackQuery, state: FSMContext, session
             session=session,
             group_id=group_id,
             tg_id=requester.telegram_id,
-            student_id=requester.student_id,
-            name=requester.name,
-            family_name=requester.family_name
+            student_id=requester.student_id
         )
         await crud.activate_pending_member(session, requester_id, group_id)
 
@@ -658,7 +635,7 @@ async def user_handle_join_request(cb: CallbackQuery, state: FSMContext, session
             if member.telegram_id != approver_id:
                 try:
                     await bot.send_message(member.telegram_id,
-                                           f"**درخواست عضویت تایید شد**\n{requester.name} توسط {cb.from_user.full_name} تایید شد و به گروه پیوست.")
+                                           f"**درخواست عضویت تایید شد**\nکاربر {requester.student_id} توسط {cb.from_user.id} تایید شد و به گروه پیوست.")
                 except TelegramBadRequest:
                     pass
 
@@ -669,7 +646,7 @@ async def user_handle_join_request(cb: CallbackQuery, state: FSMContext, session
                                parse_mode="Markdown")
 
 
-# --- هندلر عکس کاربر ---
+# --- هندلر عکس کاربر (بدون تغییر) ---
 @user_router.message(F.photo)
 async def on_user_photo(message: Message, session: AsyncSession, bot: Bot, state: FSMContext):
     current_state = await state.get_state()
@@ -677,7 +654,8 @@ async def on_user_photo(message: Message, session: AsyncSession, bot: Bot, state
         return
 
     user = await crud.get_or_create_user(session, message.from_user.id)
-    if not user.name or not user.family_name:
+    # Check if student_id is set instead of name
+    if not user.student_id:
         return
 
     count = await crud.get_user_photo_count_24h(session, user.telegram_id)
@@ -686,7 +664,7 @@ async def on_user_photo(message: Message, session: AsyncSession, bot: Bot, state
 
     await crud.log_user_photo(session, user.telegram_id)
 
-    caption = f"عکس از: {user.name} {user.family_name} (آیدی تلگرام: {user.telegram_id})"
+    caption = f"عکس از: {user.student_id} (آیدی تلگرام: {user.telegram_id})"
 
     for admin_id in settings.admin_ids_set:
         try:
@@ -701,9 +679,6 @@ async def on_user_photo(message: Message, session: AsyncSession, bot: Bot, state
 
 @user_router.message(F.sticker | F.voice | F.video | F.video_note | F.document | F.gif)
 async def on_user_unsupported_media(message: Message, state: FSMContext):
-    """
-    سایر مدیاها را دریافت کرده و نادیده می‌گیرد.
-    """
     current_state = await state.get_state()
     if current_state is None:
         return
