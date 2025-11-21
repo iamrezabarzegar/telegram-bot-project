@@ -1,4 +1,5 @@
 import datetime
+import secrets
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import func, update, delete
@@ -29,12 +30,100 @@ async def get_all_users(session: AsyncSession) -> List[User]:
     return result.scalars().all()
 
 
+async def _merge_placeholder_user(session: AsyncSession, placeholder_user: User, real_user_id: int):
+    """
+    Merges a placeholder user (created by admin) into a real user account.
+    Moves all group memberships and score logs to the real user ID.
+    """
+    placeholder_id = placeholder_user.telegram_id
+
+    # 1. Move Group Memberships
+    await session.execute(
+        update(GroupMember)
+        .where(GroupMember.user_id == placeholder_id)
+        .values(user_id=real_user_id)
+    )
+
+    # 2. Move Score Logs
+    await session.execute(
+        update(ScoreLog)
+        .where(ScoreLog.user_id == placeholder_id)
+        .values(user_id=real_user_id)
+    )
+
+    # 3. Delete the placeholder user
+    await session.delete(placeholder_user)
+    await session.flush()  # Apply deletion before commit
+
+
 async def update_user_details(session: AsyncSession, telegram_id: int, student_id: str) -> User:
     """
-    Updates user details. Removed Name and Family Name.
+    Updates user details.
+    CRITICAL: Checks if this student ID belongs to a placeholder user.
+    If so, merges the placeholder into this real user.
     """
+    # Check for existing placeholder
+    placeholder = await get_user_by_student_id(session, student_id)
+
+    if placeholder and placeholder.telegram_id != telegram_id:
+        # Found a placeholder (or another user) with this student ID
+        if placeholder.telegram_id < 0:
+            # It is a placeholder (negative ID). Merge it!
+            await _merge_placeholder_user(session, placeholder, telegram_id)
+        else:
+            # It belongs to another REAL user.
+            # For now, we assume the new claim is valid and overwrite/steal it,
+            # or you could raise an error. Let's overwrite for simplicity as requested.
+            placeholder.student_id = None  # Remove student ID from old user
+            session.add(placeholder)
+            await session.flush()
+
     user = await get_or_create_user(session, telegram_id)
     user.student_id = student_id
+
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def create_admin_placeholder_user(session: AsyncSession, student_id: str) -> User:
+    """
+    Creates a user via Admin panel with NO Telegram ID.
+    Uses a random negative ID as placeholder.
+    Creates a random 3-digit group for them.
+    """
+    # Check if already exists
+    existing = await get_user_by_student_id(session, student_id)
+    if existing:
+        return existing  # Already exists
+
+    # Generate random negative ID
+    while True:
+        fake_id = -1 * secrets.randbelow(1000000000)
+        if not await get_user_by_tg_id(session, fake_id):
+            break
+
+    user = User(telegram_id=fake_id, student_id=student_id)
+    session.add(user)
+    await session.flush()
+
+    # Generate 3-digit group code
+    while True:
+        group_code = str(secrets.randbelow(900) + 100)  # 100-999
+        if not await get_group_by_code(session, group_code):
+            break
+
+    new_group = Group(group_code=group_code)
+    session.add(new_group)
+    await session.flush()
+
+    # Add user to group
+    member_link = GroupMember(
+        user_id=user.telegram_id,
+        group_id=new_group.id,
+        status=MemberStatus.ACTIVE
+    )
+    session.add(member_link)
 
     await session.commit()
     await session.refresh(user)
@@ -49,9 +138,6 @@ async def get_user_by_tg_id(session: AsyncSession, telegram_id: int) -> Optional
 
 
 async def get_user_by_student_id(session: AsyncSession, student_id: str) -> Optional[User]:
-    """
-    Finds a user by their Student ID (for Admin lookup).
-    """
     result = await session.execute(
         select(User).where(User.student_id == student_id)
     )
@@ -73,12 +159,16 @@ async def get_active_group_for_user(session: AsyncSession, user_id: int) -> Opti
 
 
 async def create_new_group(session: AsyncSession, creator_id: int, student_id: str) -> Group:
-    # Update creator details (without names)
+    # If this user was a placeholder before, update_user_details handles the merge
     creator = await update_user_details(session, creator_id, student_id)
+
+    # If user is ALREADY in a group (e.g. from placeholder merge), return that
+    existing_group = await get_active_group_for_user(session, creator.telegram_id)
+    if existing_group:
+        return existing_group
 
     group_code = await generate_group_code(session)
 
-    # Group no longer has a direct score column
     new_group = Group(group_code=group_code)
     session.add(new_group)
     await session.flush()
@@ -96,7 +186,18 @@ async def create_new_group(session: AsyncSession, creator_id: int, student_id: s
 
 
 async def add_pending_member_to_group(session: AsyncSession, group_id: int, tg_id: int, student_id: str) -> User:
+    # update_user_details handles merging if this user was a placeholder
     new_member = await update_user_details(session, tg_id, student_id)
+
+    # Check if already in THIS group
+    # ... logic remains similar, but note: if merge happened, they might be ACTIVE in another group
+    # (the 3-digit placeholder one). We should probably remove them from that temp group first.
+
+    current_group = await get_active_group_for_user(session, new_member.telegram_id)
+    if current_group:
+        # If they are in a 3-digit group (placeholder group), leave it to join this real one
+        if len(current_group.group_code) == 3:
+            await leave_group_and_cleanup(session, new_member.telegram_id, current_group.id)
 
     member_link = GroupMember(
         user_id=new_member.telegram_id,
@@ -171,7 +272,6 @@ async def leave_group_and_cleanup(session: AsyncSession, user_id: int, group_id:
     )
 
     if active_count == 0:
-        # Delete pending members first
         await session.execute(
             delete(GroupMember)
             .where(
@@ -179,7 +279,6 @@ async def leave_group_and_cleanup(session: AsyncSession, user_id: int, group_id:
                 (GroupMember.status == MemberStatus.PENDING)
             )
         )
-        # Delete group
         await session.execute(
             delete(Group).where(Group.id == group_id)
         )
@@ -210,9 +309,6 @@ async def get_group_active_members(session: AsyncSession, group_id: int) -> List
 # --- Score Logic ---
 
 async def modify_user_score(session: AsyncSession, user_id: int, admin_id: int, score_change: int):
-    """
-    Adds a new entry to ScoreLog.
-    """
     new_log = ScoreLog(
         user_id=user_id,
         admin_id=admin_id,
@@ -223,9 +319,6 @@ async def modify_user_score(session: AsyncSession, user_id: int, admin_id: int, 
 
 
 async def get_user_total_score(session: AsyncSession, user_id: int) -> int:
-    """
-    Calculates user score by summing all logs.
-    """
     result = await session.execute(
         select(func.sum(ScoreLog.score_change))
         .where(ScoreLog.user_id == user_id)
@@ -235,10 +328,6 @@ async def get_user_total_score(session: AsyncSession, user_id: int) -> int:
 
 
 async def get_group_total_score(session: AsyncSession, group_id: int) -> int:
-    """
-    Calculates group score by summing scores of all active members.
-    """
-    # 1. Get all active user IDs in the group
     result_users = await session.execute(
         select(GroupMember.user_id)
         .where(
@@ -251,7 +340,6 @@ async def get_group_total_score(session: AsyncSession, group_id: int) -> int:
     if not user_ids:
         return 0
 
-    # 2. Sum score logs for those users
     result_score = await session.execute(
         select(func.sum(ScoreLog.score_change))
         .where(ScoreLog.user_id.in_(user_ids))
@@ -263,10 +351,6 @@ async def get_group_total_score(session: AsyncSession, group_id: int) -> int:
 # --- Display & Leaderboard ---
 
 async def get_all_groups_info(session: AsyncSession) -> List[dict]:
-    """
-    Returns list of dicts with group info, members, and calculated scores.
-    """
-    # Fetch groups with members
     result = await session.execute(
         select(Group).options(selectinload(Group.members).selectinload(GroupMember.user))
     )
@@ -281,7 +365,6 @@ async def get_all_groups_info(session: AsyncSession) -> List[dict]:
             "members": group.members
         })
 
-    # Sort by score descending
     output.sort(key=lambda x: x['score'], reverse=True)
     return output
 
@@ -319,13 +402,9 @@ async def get_latest_news(session: AsyncSession) -> Optional[LatestNews]:
     return await session.get(LatestNews, 1)
 
 
-# --- Leaderboard (Complex) ---
+# --- Leaderboard ---
 
 async def get_leaderboard_and_user_rank(session: AsyncSession, user_id: int) -> dict:
-    """
-    Calculates leaderboard dynamically.
-    """
-    # Get all groups info (already sorted by score)
     all_groups_data = await get_all_groups_info(session)
 
     data = {
@@ -340,8 +419,6 @@ async def get_leaderboard_and_user_rank(session: AsyncSession, user_id: int) -> 
     if not all_groups_data:
         return data
 
-    # Populate top 5
-    # Structure of item in all_groups_data: {'group': GroupObj, 'score': int, ...}
     for i, item in enumerate(all_groups_data[:5]):
         data["top_5"].append({
             "rank": i + 1,
@@ -353,7 +430,6 @@ async def get_leaderboard_and_user_rank(session: AsyncSession, user_id: int) -> 
     if first_place_score > 0:
         data["all_scores_zero"] = False
 
-    # Find user rank
     user_group = await get_active_group_for_user(session, user_id)
     if user_group:
         for i, item in enumerate(all_groups_data):
@@ -390,12 +466,9 @@ async def get_user_photo_count_24h(session: AsyncSession, user_id: int) -> int:
     return result.scalar_one()
 
 
-# --- NEW FUNCTION FOR API (Updated) ---
+# --- API Function ---
 
 async def get_all_data_for_api(session: AsyncSession) -> List[dict]:
-    """
-    Fetches all groups, members, and detailed score logs for the API.
-    """
     all_groups = await get_all_groups_info(session)
 
     api_data = []
@@ -406,19 +479,14 @@ async def get_all_data_for_api(session: AsyncSession) -> List[dict]:
 
         for member_link in group.members:
             user = member_link.user
-
-            # Get User Total Score
             user_score = await get_user_total_score(session, user.telegram_id)
 
-            # Get detailed score logs per admin
-            # Query all logs for this user
             logs_result = await session.execute(
                 select(ScoreLog)
                 .where(ScoreLog.user_id == user.telegram_id)
             )
             logs = logs_result.scalars().all()
 
-            # Aggregate by admin (summing multiple changes by same admin)
             admin_scores = {}
             for log in logs:
                 admin_id_str = str(log.admin_id)
@@ -427,14 +495,11 @@ async def get_all_data_for_api(session: AsyncSession) -> List[dict]:
                 else:
                     admin_scores[admin_id_str] = log.score_change
 
-            # Convert integer values to string as requested in prompt (e.g. "-61")
             formatted_admin_scores = {k: str(v) for k, v in admin_scores.items()}
 
             members_data.append({
                 "telegram_id": user.telegram_id,
                 "student_id": user.student_id,
-                # "name": user.name,  <-- Removed
-                # "family_name": user.family_name, <-- Removed
                 "status": member_link.status.value if member_link.status else 'N/A',
                 "user_total_score": user_score,
                 "score_details": formatted_admin_scores

@@ -21,13 +21,13 @@ class MemberStatus(enum.Enum):
 class User(Base):
     """
     Model for a Telegram User.
-    Name and Family Name removed as requested.
+    telegram_id can be a negative placeholder if created by admin.
     """
     __tablename__ = 'users'
 
     telegram_id = Column(BigInteger, primary_key=True, autoincrement=False)
-    # Student ID is now the primary human-readable identifier
-    student_id = Column(String(50), nullable=True, index=True)
+    # Student ID is the primary human-readable identifier and MUST be unique
+    student_id = Column(String(50), nullable=True, unique=True, index=True)
 
     # Relationship to the GroupMember association table
     groups = relationship("GroupMember", back_populates="user")
@@ -45,7 +45,6 @@ class User(Base):
 class Group(Base):
     """
     Model for a Group.
-    Score column removed; group score is now calculated dynamically.
     """
     __tablename__ = 'groups'
 
@@ -86,7 +85,6 @@ class GroupMember(Base):
 class ScoreLog(Base):
     """
     Model to log every score change.
-    Tracks WHICH admin changed the score, for WHICH user, and by HOW MUCH.
     """
     __tablename__ = 'score_logs'
 

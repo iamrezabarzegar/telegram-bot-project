@@ -110,7 +110,7 @@ async def admin_increase_value_entered(message: Message, state: FSMContext, sess
 
     data = await state.get_data()
     target_user_id = data['target_user_id']
-    admin_id = message.from_user.id  # The admin performing the action
+    admin_id = message.from_user.id
 
     await crud.modify_user_score(session, target_user_id, admin_id, score_change)
 
@@ -129,7 +129,7 @@ async def admin_decrease_value_entered(message: Message, state: FSMContext, sess
     try:
         score_change = int(message.text)
         if score_change > 0:
-            score_change = -score_change  # Ensure negative
+            score_change = -score_change
     except ValueError:
         await message.answer(
             "ورودی نامعتبر است. لطفاً یک عدد صحیح وارد کنید.",
@@ -151,6 +151,55 @@ async def admin_decrease_value_entered(message: Message, state: FSMContext, sess
         parse_mode="Markdown",
         reply_markup=builders.get_admin_user_selected_keyboard()
     )
+
+
+# --- NEW FEATURE: ایجاد عضو جدید (Admin Create User) ---
+
+@admin_router.message(F.text == "ایجاد عضو جدید")
+async def admin_create_member_start(message: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(AdminPanel.AddMember)
+    await message.answer(
+        "لطفاً **شماره دانشجویی** کاربر جدید را وارد کنید.\n\n"
+        "این کاربر در یک گروه موقت ۳ رقمی ایجاد خواهد شد.",
+        parse_mode="Markdown",
+        reply_markup=builders.get_admin_cancel_keyboard()
+    )
+
+
+@admin_router.message(AdminPanel.AddMember)
+async def admin_create_member_perform(message: Message, state: FSMContext, session: AsyncSession):
+    student_id = message.text.strip()
+    if not student_id:
+        await message.answer("شماره دانشجویی نمی‌تواند خالی باشد.")
+        return
+
+    # Check if user already exists
+    existing = await crud.get_user_by_student_id(session, student_id)
+    if existing:
+        await message.answer(
+            f"⚠️ کاربری با شماره دانشجویی `{student_id}` قبلاً وجود دارد.",
+            parse_mode="Markdown",
+            reply_markup=builders.get_admin_keyboard()
+        )
+        await state.clear()
+        return
+
+    # Create the placeholder user
+    user = await crud.create_admin_placeholder_user(session, student_id)
+
+    # Get their group code (it's a new random one)
+    group = await crud.get_active_group_for_user(session, user.telegram_id)
+
+    await message.answer(
+        f"✅ کاربر جدید با موفقیت ایجاد شد.\n\n"
+        f"شماره دانشجویی: `{user.student_id}`\n"
+        f"کد گروه موقت: `{group.group_code}`\n\n"
+        "هنگامی که این کاربر ربات را استارت بزند و شماره دانشجویی خود را وارد کند، اطلاعاتش به حساب واقعی او منتقل خواهد شد.",
+        parse_mode="Markdown",
+        reply_markup=builders.get_admin_keyboard()
+    )
+    await state.clear()
 
 
 # --- 2. آپلود خبر (بدون تغییر) ---
@@ -240,6 +289,10 @@ async def admin_news_confirm_callback(cb: CallbackQuery, state: FSMContext, sess
         fail_count = 0
 
         for user in all_users:
+            # Skip placeholder users (negative IDs)
+            if user.telegram_id < 0:
+                continue
+
             try:
                 if file_id:
                     await bot.send_photo(
@@ -279,7 +332,6 @@ async def admin_news_confirm_callback(cb: CallbackQuery, state: FSMContext, sess
 async def admin_show_all_groups(message: Message, state: FSMContext, session: AsyncSession):
     await state.clear()
 
-    # get_all_groups_info now returns a list of dicts, not list of Group objects
     all_groups_data = await crud.get_all_groups_info(session)
 
     if not all_groups_data:
@@ -304,9 +356,14 @@ async def admin_show_all_groups(message: Message, state: FSMContext, session: As
         for member_link in members:
             user = member_link.user
             status = member_link.status.value if member_link.status else 'N/A'
+
+            tg_id_display = str(user.telegram_id)
+            if user.telegram_id < 0:
+                tg_id_display = "خالی (ایجاد شده توسط ادمین)"
+
             response_text += (
                 f"      - **{user.student_id}** "
-                f"(TG: `{user.telegram_id}`, "
+                f"(TG: `{tg_id_display}`, "
                 f"وضعیت: `{status}`)\n"
             )
         response_text += "--------------------\n"

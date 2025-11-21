@@ -8,10 +8,11 @@ def get_admin_keyboard() -> ReplyKeyboardMarkup:
     """
     builder = ReplyKeyboardBuilder()
     builder.row(
-        KeyboardButton(text="انتخاب دانشجو"), # Changed from Group to Student
-        KeyboardButton(text="آپلود خبر")
+        KeyboardButton(text="انتخاب دانشجو"),
+        KeyboardButton(text="ایجاد عضو جدید") # <-- New Button
     )
     builder.row(
+        KeyboardButton(text="آپلود خبر"),
         KeyboardButton(text="نمایش اطلاعات تمام گروه‌ها")
     )
     return builder.as_markup(resize_keyboard=True)
